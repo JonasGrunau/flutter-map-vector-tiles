@@ -7,6 +7,7 @@ Symptoms, their usual cause and the fix. Part of the [flutter_map_vector_tiles](
 - [Anything MBTiles-related](#anything-mbtiles-related)
 - [Some labels ignore `language`](#some-labels-ignore-language)
 - [Labels/roads look bigger than in MapLibre](#labelsroads-look-bigger-than-in-maplibre)
+- [Roads thicker than in MapLibre just below each whole zoom](#roads-thicker-than-in-maplibre-just-below-each-whole-zoom)
 - [A layer or property shows its default where it used to draw](#a-layer-or-property-shows-its-default-where-it-used-to-draw)
 - [Stale data after changing styles](#stale-data-after-changing-styles)
 - [A `hillshade` layer draws nothing](#a-hillshade-layer-draws-nothing)
@@ -49,6 +50,17 @@ check a feature's tags on openstreetmap.org.
 
 Probably `TileOffset.none`
 with a 512px-convention style; use the default.
+
+## Roads thicker than in MapLibre just below each whole zoom
+
+If lines match MapLibre at whole zooms but grow up to about twice as
+wide as the zoom approaches the next one (13.9, 14.9…), that is the
+default `ZoomSnapping.floor`: each level's tile image is drawn at its
+own zoom and stretched up to 2× until the next level replaces it. Pass
+`zoomSnapping: ZoomSnapping.nearest` to switch levels at the half zoom
+instead, which keeps the stretch between 0.71× and 1.41×. Layers and
+filters that change at a whole zoom then change half a level early. See
+[Line widths between whole zooms](CONFIGURATION.md#line-widths-between-whole-zooms-zoomsnapping).
 
 ## A layer or property shows its default where it used to draw
 

@@ -64,8 +64,8 @@ DisplayTileData _data(
       },
     );
 
-List<SymbolInstance> _layout(DisplayTileData data) =>
-    SymbolLayouter.layout(theme: _theme, data: data, styleZoom: 14);
+List<SymbolInstance> _layout(DisplayTileData data) => SymbolLayouter.layout(
+    theme: _theme, data: data, styleZoom: 14, bandStart: 0);
 
 /// [instance] as a candidate drawn at its tile anchor shifted by
 /// [tileOrigin], the screen position of its display tile.

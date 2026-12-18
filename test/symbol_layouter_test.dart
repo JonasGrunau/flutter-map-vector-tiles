@@ -141,7 +141,8 @@ List<SymbolInstance> _layout(
   DisplayTileData data, {
   double styleZoom = 14,
 }) =>
-    SymbolLayouter.layout(theme: theme, data: data, styleZoom: styleZoom);
+    SymbolLayouter.layout(
+        theme: theme, data: data, styleZoom: styleZoom, bandStart: 0);
 
 void main() {
   group('zoom band gating', () {
@@ -158,19 +159,22 @@ void main() {
     test('a layer entering mid-band is laid out', () {
       final theme = _theme(layer: {'minzoom': 14.5});
       expect(_layout(theme, data(), styleZoom: 14), hasLength(1));
-      expect(SymbolLayouter.anySymbolLayerCovers(theme, 14), isTrue);
+      expect(
+          SymbolLayouter.anySymbolLayerCovers(theme, 14, bandStart: 0), isTrue);
     });
 
     test('a layer whose range starts above the band is dropped', () {
       final theme = _theme(layer: {'minzoom': 15.5});
       expect(_layout(theme, data(), styleZoom: 14), isEmpty);
-      expect(SymbolLayouter.anySymbolLayerCovers(theme, 14), isFalse);
+      expect(SymbolLayouter.anySymbolLayerCovers(theme, 14, bandStart: 0),
+          isFalse);
     });
 
     test('maxzoom stays exclusive at the band floor', () {
       final theme = _theme(layer: {'maxzoom': 14});
       expect(_layout(theme, data(), styleZoom: 14), isEmpty);
-      expect(SymbolLayouter.anySymbolLayerCovers(theme, 14), isFalse);
+      expect(SymbolLayouter.anySymbolLayerCovers(theme, 14, bandStart: 0),
+          isFalse);
     });
   });
 

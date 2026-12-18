@@ -7,13 +7,17 @@ import '../style/theme.dart';
 
 /// Whether a layer drawn from style zoom [minzoom] up to [maxzoom]
 /// draws a data tile at [z] of a source spanning [minimumZoom] to
-/// [maximumZoom]: the tile is drawn at style zoom z — at and past z when
-/// it is the source's deepest level, at and before it when it is the
-/// shallowest.
+/// [maximumZoom]: the tile is drawn at style zooms `[z + bandStart, z +
+/// bandStart + 1)` — `[z, z + 1)` under `ZoomSnapping.floor`, `[z -
+/// 0.5, z + 0.5)` under `ZoomSnapping.nearest` — and at every zoom
+/// past that band when it is the source's deepest level, before it
+/// when it is the shallowest.
 bool drawsDataZoom(double minzoom, double maxzoom, int z,
-    {required int minimumZoom, required int maximumZoom}) {
-  final lo = z <= minimumZoom ? double.negativeInfinity : z.toDouble();
-  final hi = z >= maximumZoom ? double.infinity : z + 1.0;
+    {required int minimumZoom,
+    required int maximumZoom,
+    required double bandStart}) {
+  final lo = z <= minimumZoom ? double.negativeInfinity : z + bandStart;
+  final hi = z >= maximumZoom ? double.infinity : z + bandStart + 1;
   return minzoom < hi && maxzoom > lo;
 }
 
@@ -28,6 +32,10 @@ class TileMeshPlan {
   final int minimumZoom;
   final int maximumZoom;
 
+  /// Where a level's zoom band starts relative to it
+  /// (`ZoomSnappingBand.bandStart`).
+  final double bandStart;
+
   final List<({String sourceLayer, double minzoom, double maxzoom})> _layers;
 
   final _byZoom = <int, Set<String>>{};
@@ -37,6 +45,7 @@ class TileMeshPlan {
     Iterable<ThemeLayer> layers, {
     required this.minimumZoom,
     required this.maximumZoom,
+    required this.bandStart,
   }) : _layers = [
           for (final layer in layers)
             if (layer.sourceLayer case final sourceLayer?)
@@ -53,35 +62,42 @@ class TileMeshPlan {
       () => {
             for (final layer in _layers)
               if (drawsDataZoom(layer.minzoom, layer.maxzoom, z,
-                  minimumZoom: minimumZoom, maximumZoom: maximumZoom))
+                  minimumZoom: minimumZoom,
+                  maximumZoom: maximumZoom,
+                  bandStart: bandStart))
                 layer.sourceLayer,
           });
 
   /// [sourceLayer]'s part of the plan, for a decoded-tile cache's
-  /// signature: the zoom ranges of the layers drawing it in 3D; null
-  /// when it gets no mesh at any zoom.
+  /// signature: the zoom ranges of the layers drawing it in 3D, and the
+  /// band they are judged in when it is not the default one; null when
+  /// it gets no mesh at any zoom.
   String? signatureOf(String sourceLayer) {
     final ranges = [
       for (final layer in _layers)
         if (layer.sourceLayer == sourceLayer)
           '${layer.minzoom}-${layer.maxzoom}',
     ]..sort();
-    return ranges.isEmpty ? null : ranges.join(',');
+    if (ranges.isEmpty) return null;
+    return bandStart == 0 ? ranges.join(',') : '${ranges.join(',')}@$bandStart';
   }
 }
 
 /// Which zoom-free layer filters a data tile of one source has resolved
 /// on the worker, by source layer.
 ///
-/// A data tile at zoom z is drawn at style zoom z — at and past z when
-/// it is the source's deepest level, at and before it when it is the
-/// shallowest — so a filter is resolved for it only when some layer
-/// using it can draw in that band. A layer outside it (one that only
+/// A data tile at zoom z is drawn in the style-zoom band around z that
+/// [drawsDataZoom] gives, so a filter is resolved for it only when some
+/// layer using it can draw in that band. A layer outside it (one that only
 /// sees the tile as a stand-in ancestor or descendant) finds no match
 /// list and resolves on the UI isolate, as every filter did before.
 class TileFilterPlan {
   final int minimumZoom;
   final int maximumZoom;
+
+  /// Where a level's zoom band starts relative to it
+  /// (`ZoomSnappingBand.bandStart`).
+  final double bandStart;
 
   /// The layers with a `filterId`, reduced to what the plan reads.
   final List<({String sourceLayer, int id, double minzoom, double maxzoom})>
@@ -94,6 +110,7 @@ class TileFilterPlan {
     Iterable<ThemeLayer> layers, {
     required this.minimumZoom,
     required this.maximumZoom,
+    required this.bandStart,
   }) : _layers = [
           for (final layer in layers)
             if ((layer.sourceLayer, layer.filterId)
@@ -113,7 +130,9 @@ class TileFilterPlan {
         final ids = <String, Set<int>>{};
         for (final layer in _layers) {
           if (drawsDataZoom(layer.minzoom, layer.maxzoom, z,
-              minimumZoom: minimumZoom, maximumZoom: maximumZoom)) {
+              minimumZoom: minimumZoom,
+              maximumZoom: maximumZoom,
+              bandStart: bandStart)) {
             (ids[layer.sourceLayer] ??= {}).add(layer.id);
           }
         }

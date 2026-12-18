@@ -113,11 +113,14 @@ class LoadedArm {
 }
 
 /// Reads [styleUrl] with the arm's own style reader. [cacheDir], when
-/// given, holds the arm's disk cache for this run only.
+/// given, holds the arm's disk cache for this run only. [zoomSnapping]
+/// applies to the flutter_map_vector_tiles arms only: the web demo's
+/// toggle, never set by a measured run.
 Future<LoadedArm> loadArm(
   Arm arm, {
   required String styleUrl,
   String? cacheDir,
+  vt.ZoomSnapping zoomSnapping = vt.ZoomSnapping.floor,
 }) async {
   if (!arm.isVmt) {
     // `cache: false`: the style bundle is not part of what is measured, and
@@ -140,6 +143,7 @@ Future<LoadedArm> loadArm(
         extrusionMode: arm == Arm.fmvt3d
             ? vt.ExtrusionMode.perspective
             : vt.ExtrusionMode.flat,
+        zoomSnapping: zoomSnapping,
         cachePath: cacheDir == null ? null : () async => '$cacheDir/fmvt',
       ),
       vt.VectorTileLayer.clearMemoryCache,

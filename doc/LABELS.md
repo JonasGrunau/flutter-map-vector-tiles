@@ -104,6 +104,13 @@ snapping away, and ramp back in on the way out. `minzoom` gets no ramp:
 it is inclusive, so one would leave a `minzoom: 14` layer invisible at
 exactly zoom 14.
 
+These cuts are checked every frame at the exact zoom, whichever
+`zoomSnapping` the layer uses. What a symbol layer reads from the zoom
+when its labels are laid out, such as a zoom-dependent filter or
+`text-field`, is evaluated at the tile's zoom level instead, so it
+switches when the level does: at the whole zoom by default, at the half
+zoom with `ZoomSnapping.nearest`.
+
 ### One fade state per label identity
 
 Beyond that ramp, every
@@ -263,8 +270,8 @@ they inherit the limits of any pre-rendered tile:
 | Collision | one pass across the whole screen | within each tile |
 | At tile seams | seamless | a label that would cross a tile edge is dropped, so labels thin out along tile seams; a road name repeated along a road is thinned out only within a tile, so it can show on both sides of a seam |
 | Under rotation | text stays upright | text rotates with the map |
-| Between zoom levels | sized for the exact zoom | sized for the tile's zoom level, then scales with the map (up to twice the size) until the next level's tiles replace it |
-| `minzoom`/`maxzoom` | cut and ramped at the exact zoom | applied at the tile's zoom level: `minzoom: 12.2` shows from 13, `maxzoom: 16.5` until 17 |
+| Between zoom levels | sized for the exact zoom | sized for the tile's zoom level, then scales with the map (up to twice the size, or between 0.71× and 1.41× with `ZoomSnapping.nearest`) until the next level's tiles replace it |
+| `minzoom`/`maxzoom` | cut and ramped at the exact zoom | applied at the tile's zoom level: `minzoom: 12.2` shows from 13, `maxzoom: 16.5` until 17 (from 12.5 and until 16.5 with `ZoomSnapping.nearest`) |
 | Fades | per label, `labelFadeDuration` | with the tile, `tileFadeDuration` |
 | New tiles | geometry first: every queued tile's geometry before any tile's labels, with the previous level's labels covering the gap | each tile appears complete, labels included; the previous level covers it until then |
 

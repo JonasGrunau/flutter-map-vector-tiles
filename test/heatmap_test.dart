@@ -315,6 +315,7 @@ void main() {
             theme: theme,
             data: DisplayTileData(displayKey: key, sources: {'s': data}),
             styleZoom: 11,
+            bandStart: 0,
           ).single;
           total += points.length;
           for (var i = 0; i < points.length; i++) {
@@ -370,6 +371,7 @@ void main() {
         }),
         data: data,
         styleZoom: 0,
+        bandStart: 0,
       ).single;
       expect(filtered.length, 1);
       expect(filtered.xy[0], closeTo(1000 / 16, 1e-3));
@@ -387,6 +389,7 @@ void main() {
         }),
         data: data,
         styleZoom: 0,
+        bandStart: 0,
       ).single;
       expect(weighted.weightsAt(0), [1, 0]);
     });
@@ -410,6 +413,7 @@ void main() {
           },
         ),
         styleZoom: 3,
+        bandStart: 0,
       ).single;
       expect(points.length, 1);
     });
@@ -449,6 +453,7 @@ void main() {
               },
             ),
             styleZoom: 3,
+            bandStart: 0,
           ).single;
       expect(layout(byFeature).weightsAt(7), [2, 3]);
       expect(layout(byZoom).weightsAt(2), [4, 6]);
@@ -478,6 +483,7 @@ void main() {
               },
             ),
             styleZoom: z,
+            bandStart: 0,
           );
       expect(at(8), hasLength(1));
       expect(at(9), isEmpty);
@@ -506,6 +512,7 @@ void main() {
             },
           ),
           styleZoom: 4,
+          bandStart: 0,
         ).single;
 
     /// The alpha at the centre of a 200² canvas over that point, once

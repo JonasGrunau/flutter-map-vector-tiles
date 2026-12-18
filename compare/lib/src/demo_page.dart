@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 
 import 'arms.dart';
 import 'bench_page.dart' show BenchmarkLength, startBrowserBenchmark;
@@ -44,6 +45,14 @@ String _strategy(Arm arm) => arm.bakesLabels
             'each other across the whole screen, at the price of work on '
             'every frame.';
 
+/// What the nearest-level zoom snapping changes, for the
+/// flutter_map_vector_tiles map when it is on.
+String _snappingNote(Arm arm) => arm.isVmt
+    ? ''
+    : ' Tiles are drawn for the zoom level nearest the camera, so roads '
+        'stay close to their style width between whole zooms; what the '
+        'style switches at a whole zoom switches half a level early.';
+
 /// The interactive demo: one package per page load, a live smoothness
 /// meter, the benchmark's scripted camera paths on a button, and a
 /// side-by-side view for comparing what each package draws.
@@ -75,6 +84,19 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
 
   bool get _sideBySide => widget.config.arm == 'side';
 
+  /// The flutter_map_vector_tiles maps' `zoomSnapping`, from the URL's
+  /// `snap` (`nearest`, or the default level below).
+  vt.ZoomSnapping get _snapping =>
+      Uri.base.queryParameters['snap'] == vt.ZoomSnapping.nearest.name
+          ? vt.ZoomSnapping.nearest
+          : vt.ZoomSnapping.floor;
+
+  /// [arm]'s setup in the demo's words, with the zoom snapping when it
+  /// applies and is not the default.
+  String _setupOf(Arm arm) => arm.isVmt || _snapping == vt.ZoomSnapping.floor
+      ? arm.setup
+      : '${arm.setup}, ZoomSnapping.nearest';
+
   /// One arm, or the left and the right map's. Side by side pairs the two
   /// packages' arms with the same label strategy unless the URL says
   /// otherwise.
@@ -97,7 +119,10 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
     _refreshMs = await FrameLog.instance.calibrate();
     try {
       final style = styleUrlFor(widget.config.style);
-      final loaded = [for (final a in _arms) await loadArm(a, styleUrl: style)];
+      final loaded = [
+        for (final a in _arms)
+          await loadArm(a, styleUrl: style, zoomSnapping: _snapping),
+      ];
       if (mounted) setState(() => _loaded = loaded);
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -264,7 +289,7 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
         Positioned(
           right: 8,
           bottom: 24,
-          child: _Chip('${loaded.arm.package} · ${loaded.arm.setup}'),
+          child: _Chip('${loaded.arm.package} · ${_setupOf(loaded.arm)}'),
         ),
       ]);
 
@@ -315,7 +340,7 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
                         _sideBySide
                             ? 'Side by side · labels '
                                 '${baked ? 'baked into tiles' : 'drawn every frame'}'
-                            : '${arms.first.package} · ${arms.first.setup}',
+                            : '${arms.first.package} · ${_setupOf(arms.first)}',
                         style: theme.textTheme.bodySmall,
                       ),
                   ],
@@ -357,6 +382,19 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
                       selected: {baked},
                       onSelected: (b) => _show(vmt: vmt, baked: b),
                     ),
+                    // Only flutter_map_vector_tiles has the option; side
+                    // by side, its map is the left one.
+                    if (_sideBySide || !vmt) ...[
+                      const _Heading('Zoom levels'),
+                      _Segments<vt.ZoomSnapping>(
+                        values: const {
+                          vt.ZoomSnapping.floor: 'Level below (default)',
+                          vt.ZoomSnapping.nearest: 'Nearest level',
+                        },
+                        selected: {_snapping},
+                        onSelected: (s) => _go({'snap': s.name}),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Text(_description(), style: theme.textTheme.bodySmall),
                     const SizedBox(height: 8),
@@ -439,14 +477,15 @@ class _DemoPageState extends State<DemoPage> with TickerProviderStateMixin {
   String _description() {
     final arms = _arms;
     if (_sideBySide) {
-      return 'Left: ${arms[0].package}, ${arms[0].setup}. '
-          'Right: ${arms[1].package}, ${arms[1].setup}. '
+      return 'Left: ${arms[0].package}, ${_setupOf(arms[0])}. '
+          'Right: ${arms[1].package}, ${_setupOf(arms[1])}. '
           'Both maps share one thread here, so this view shows what each '
           'package draws, not how smoothly it moves.';
     }
     final arm = arms.single;
-    return '${arm.package} ${versionOf(arm)}, ${arm.setup}. '
-        '${_strategy(arm)}';
+    return '${arm.package} ${versionOf(arm)}, ${_setupOf(arm)}. '
+        '${_strategy(arm)}'
+        '${_snapping == vt.ZoomSnapping.nearest ? _snappingNote(arm) : ''}';
   }
 
   void _benchmark(BuildContext context) {

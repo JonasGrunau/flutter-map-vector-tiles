@@ -9,10 +9,14 @@ import 'package:latlong2/latlong.dart';
 /// flutter run \
 ///   --dart-define=MAPTILER_KEY=yourKey \
 ///   --dart-define=STYLE_URL=https://api.maptiler.com/maps/streets-v2/style.json?key={key} \
-///   --dart-define=LANGUAGE=de
+///   --dart-define=LANGUAGE=de \
+///   --dart-define=ZOOM_SNAPPING=nearest
 /// ```
 ///
 /// `LANGUAGE` is optional: without it labels show the style's own text.
+/// `ZOOM_SNAPPING=nearest` draws tiles for the nearest zoom level, for
+/// line widths closer to MapLibre's between whole zooms (see
+/// `vt.ZoomSnapping`); without it, the level below, the default.
 ///
 /// Tap the map to see what is drawn there; a tapped building is
 /// highlighted through feature state.
@@ -25,6 +29,7 @@ const _styleUrl = String.fromEnvironment(
   defaultValue: 'https://api.maptiler.com/maps/streets-v2/style.json?key={key}',
 );
 const _language = String.fromEnvironment('LANGUAGE');
+const _zoomSnapping = String.fromEnvironment('ZOOM_SNAPPING');
 
 void main() => runApp(const ExampleApp());
 
@@ -198,6 +203,9 @@ class _VectorMapPageState extends State<VectorMapPage> {
                 rasterSources: style.rasterSources,
                 sprites: style.sprites,
                 glyphs: style.glyphs,
+                zoomSnapping: _zoomSnapping == 'nearest'
+                    ? vt.ZoomSnapping.nearest
+                    : vt.ZoomSnapping.floor,
                 logger: const vt.Logger.console(),
               ),
               // Whatever the style's sources declare — never a hardcoded

@@ -229,10 +229,15 @@ sealed class ThemeLayer {
   /// with maxzoom 14 disappears at zoom >= 14); minzoom inclusive.
   bool coversZoom(double zoom) => zoom >= minzoom && zoom < maxzoom;
 
-  /// Whether the range intersects the band [zoom, zoom + 1) — the
-  /// fractional style zooms a tile laid out at integer style zoom
-  /// [zoom] is painted at.
-  bool coversZoomBand(double zoom) => zoom + 1 > minzoom && zoom < maxzoom;
+  /// Whether the range intersects the band `[zoom + bandStart, zoom +
+  /// bandStart + 1)` — the fractional style zooms a tile laid out at
+  /// integer style zoom [zoom] is painted at: `[zoom, zoom + 1)` by
+  /// default, `[zoom - 0.5, zoom + 0.5)` for a layer drawing with
+  /// `ZoomSnapping.nearest` (a [bandStart] of -0.5).
+  bool coversZoomBand(double zoom, {double bandStart = 0}) {
+    final start = zoom + bandStart;
+    return start + 1 > minzoom && start < maxzoom;
+  }
 
   bool matches(EvalContext ctx) => toBoolean(filter(ctx));
 }

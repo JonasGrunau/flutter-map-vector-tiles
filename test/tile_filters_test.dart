@@ -305,7 +305,8 @@ Map<String, Set<String>?> _layerProperties(Theme theme) {
 /// [theme] compiled from its JSON source, resolved at a zoom whose band
 /// covers every layer.
 PreparedTile _prepareOnWorker(Theme theme, Uint8List bytes) {
-  final plan = TileFilterPlan(theme.layers, minimumZoom: 0, maximumZoom: 0);
+  final plan = TileFilterPlan(theme.layers,
+      minimumZoom: 0, maximumZoom: 0, bandStart: 0);
   final filters = CompiledFilters()
     ..addAll({
       for (final layer in theme.layers)
@@ -609,8 +610,9 @@ void main() {
       y: 0,
       bytes: _poiTile({'class'}),
       layerProperties: _layerProperties(theme),
-      filterIds:
-          TileFilterPlan(theme.layers, minimumZoom: 0, maximumZoom: 0).idsAt(0),
+      filterIds: TileFilterPlan(theme.layers,
+              minimumZoom: 0, maximumZoom: 0, bandStart: 0)
+          .idsAt(0),
     ));
     final source = tile!.layers['poi']!;
     expect(source.matches, isEmpty);
@@ -648,7 +650,8 @@ void main() {
       ],
     });
     final idOf = {for (final l in theme.layers) l.id: l.filterId};
-    final plan = TileFilterPlan(theme.layers, minimumZoom: 2, maximumZoom: 14);
+    final plan = TileFilterPlan(theme.layers,
+        minimumZoom: 2, maximumZoom: 14, bandStart: 0);
     Set<String> resolvedAt(int z) => {
           for (final MapEntry(:key, :value) in idOf.entries)
             if (plan.idsAt(z)?['x']?.contains(value) ?? false) key,
@@ -672,7 +675,8 @@ void main() {
     });
 
     test('no filter to resolve: no list at all', () {
-      final empty = TileFilterPlan(const [], minimumZoom: 0, maximumZoom: 14);
+      final empty = TileFilterPlan(const [],
+          minimumZoom: 0, maximumZoom: 14, bandStart: 0);
       expect(empty.idsAt(5), isNull);
     });
   });

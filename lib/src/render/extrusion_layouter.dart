@@ -57,6 +57,14 @@ class ExtrusionLayout {
   final Float32List? nextHeights;
   final Float32List? nextBases;
 
+  /// Like [nextHeights], their values at `zoom - 1`, for a layout whose
+  /// band starts below [zoom] (`ZoomSnapping.nearest`, the band `[zoom -
+  /// 0.5, zoom + 0.5)`): a frame below [zoom] draws `heights +
+  /// (prevHeights - heights) · (zoom - z)`. Null under the default
+  /// band, which starts at [zoom], and when the property reads no zoom.
+  final Float32List? prevHeights;
+  final Float32List? prevBases;
+
   /// Per drawn building: its colour class, an index into [classes].
   final Uint16List classOf;
 
@@ -94,6 +102,8 @@ class ExtrusionLayout {
     required this.zoom,
     required this.nextHeights,
     required this.nextBases,
+    required this.prevHeights,
+    required this.prevBases,
     required this.classOf,
     required this.classes,
     required this.wallCoveredBy,
@@ -131,6 +141,8 @@ class ExtrusionLayout {
       bases.lengthInBytes +
       (nextHeights?.lengthInBytes ?? 0) +
       (nextBases?.lengthInBytes ?? 0) +
+      (prevHeights?.lengthInBytes ?? 0) +
+      (prevBases?.lengthInBytes ?? 0) +
       classOf.lengthInBytes +
       classes.lengthInBytes +
       (wallCoveredBy?.lengthInBytes ?? 0) +
@@ -140,9 +152,10 @@ class ExtrusionLayout {
   /// Building [i]'s roof and floor at style zoom [styleZoom].
   @pragma('vm:prefer-inline')
   double heightAt(int i, double styleZoom) =>
-      _at(heights, nextHeights, i, styleZoom);
+      _at(heights, prevHeights, nextHeights, i, styleZoom);
   @pragma('vm:prefer-inline')
-  double baseAt(int i, double styleZoom) => _at(bases, nextBases, i, styleZoom);
+  double baseAt(int i, double styleZoom) =>
+      _at(bases, prevBases, nextBases, i, styleZoom);
 
   /// Per building, 1 unless its footprint centre lies in a cell of the
   /// [side] × [side] grid over the tile that [skip] marks — the
@@ -164,15 +177,25 @@ class ExtrusionLayout {
   /// Building [i]'s roof halfway through the layout's zoom band — what
   /// orders a layer's buildings for the whole band: heights ramping with
   /// the zoom are 0 at its start, all of them.
-  double sortHeight(int i) {
-    final next = nextHeights;
-    return next == null ? heights[i] : (heights[i] + next[i]) / 2;
-  }
+  double sortHeight(int i) => _middle(heights, prevHeights, nextHeights, i);
+
+  /// [at]'s value for building [i] halfway through the zoom band: at
+  /// [zoom] itself for a band centred on it (one with a `prev` list),
+  /// halfway to `zoom + 1` for one starting there.
+  static double _middle(
+          Float32List at, Float32List? prev, Float32List? next, int i) =>
+      prev != null || next == null ? at[i] : (at[i] + next[i]) / 2;
 
   @pragma('vm:prefer-inline')
-  double _at(Float32List at, Float32List? next, int i, double styleZoom) {
+  double _at(Float32List at, Float32List? prev, Float32List? next, int i,
+      double styleZoom) {
     if (next == null) return at[i];
-    final t = (styleZoom - zoom!).clamp(0.0, 1.0);
+    final from = zoom!;
+    if (prev != null && styleZoom < from) {
+      final t = (from - styleZoom).clamp(0.0, 1.0);
+      return at[i] + (prev[i] - at[i]) * t;
+    }
+    final t = (styleZoom - from).clamp(0.0, 1.0);
     return at[i] + (next[i] - at[i]) * t;
   }
 }
@@ -180,9 +203,11 @@ class ExtrusionLayout {
 /// Lays out the `fill-extrusion` layers of a display tile.
 abstract final class ExtrusionLayouter {
   /// Per prepared source layer, its layouts by style layer — and, for
-  /// a layer that reads the zoom, by integer zoom.
+  /// a layer that reads the zoom, by integer zoom and by whether its
+  /// band is centred on that zoom: two maps over the same data share
+  /// these, and may snap their zoom differently.
   static final _cache =
-      Expando<Map<FillThemeLayer, Map<int?, ExtrusionLayout>>>();
+      Expando<Map<FillThemeLayer, Map<(int?, bool), ExtrusionLayout>>>();
 
   /// Whether [layer]'s layout differs between integer zooms.
   static bool readsZoom(FillThemeLayer layer) =>
@@ -200,13 +225,14 @@ abstract final class ExtrusionLayouter {
       ];
 
   /// The buildings of every layer in [layers] visible somewhere in the
-  /// band [styleZoom, styleZoom + 1), from [data]'s own sources —
-  /// descendants only stand in while a zoom-out loads. Null when [data]
-  /// holds none of their sources yet.
+  /// band `[styleZoom + bandStart, styleZoom + bandStart + 1)`, from
+  /// [data]'s own sources — descendants only stand in while a zoom-out
+  /// loads. Null when [data] holds none of their sources yet.
   static List<ExtrusionLayout>? layout({
     required List<FillThemeLayer> layers,
     required DisplayTileData data,
     required double styleZoom,
+    required double bandStart,
   }) {
     if (layers.isEmpty) return const [];
     var any = false;
@@ -215,7 +241,7 @@ abstract final class ExtrusionLayouter {
       final tile = data.sources[layer.source];
       if (tile == null) continue;
       any = true;
-      if (!layer.coversZoomBand(styleZoom)) continue;
+      if (!layer.coversZoomBand(styleZoom, bandStart: bandStart)) continue;
       final sourceLayer = tile.layers[layer.sourceLayer];
       final mesh = sourceLayer?.mesh;
       if (sourceLayer == null || mesh == null) continue;
@@ -225,13 +251,22 @@ abstract final class ExtrusionLayouter {
       final states = layer.readsFeatureState ? data.featureStates : null;
       final version = states?.version ?? 0;
       final zoom = readsZoom(layer) ? styleZoom.floor() : null;
+      final centred = zoom != null && bandStart < 0;
       final byZoom = byLayer[layer] ??= {};
-      var laid = byZoom[zoom];
+      var laid = byZoom[(zoom, centred)];
       if (laid == null || laid.stateVersion != version) {
         // Two levels at most: a crossing's.
         if (byZoom.length > 2) byZoom.clear();
-        laid = byZoom[zoom] = _layoutLayer(layer, tile.key, sourceLayer, mesh,
-            zoom?.toDouble() ?? styleZoom, zoom, states, version);
+        laid = byZoom[(zoom, centred)] = _layoutLayer(
+            layer,
+            tile.key,
+            sourceLayer,
+            mesh,
+            zoom?.toDouble() ?? styleZoom,
+            zoom,
+            centred,
+            states,
+            version);
       }
       if (laid.length > 0) out.add(laid);
     }
@@ -255,6 +290,7 @@ abstract final class ExtrusionLayouter {
     ExtrusionMesh mesh,
     double styleZoom,
     int? zoom,
+    bool centred,
     FeatureStates? featureStates,
     int stateVersion,
   ) {
@@ -273,12 +309,16 @@ abstract final class ExtrusionLayouter {
     final bases = Float32List(n);
     // A height or base reading the zoom *and* the feature is evaluated
     // at both ends of the level; one reading the zoom alone is the same
-    // for every building and is too.
+    // for every building and is too. A band centred on the level also
+    // reaches down into the one below, so it is evaluated there too.
     final heightNext =
         zoom != null && layer.extrusionHeightReadsZoom ? Float32List(n) : null;
     final baseNext =
         zoom != null && layer.extrusionBaseReadsZoom ? Float32List(n) : null;
+    final heightPrev = centred && heightNext != null ? Float32List(n) : null;
+    final basePrev = centred && baseNext != null ? Float32List(n) : null;
     var nextHeight = 0.0, nextBase = 0.0;
+    var prevHeight = 0.0, prevBase = 0.0;
     final classOf = Uint16List(n);
     final classes = <int>[];
     final classIndex = <int, Map<int, int>>{};
@@ -324,6 +364,20 @@ abstract final class ExtrusionLayouter {
           nextBase = _metres(nextBase);
           if (nextBase > nextHeight) nextBase = nextHeight;
         }
+        if (heightPrev != null || basePrev != null) {
+          final prev = featureContext(
+            zoom: styleZoom - 1,
+            properties: feature.properties,
+            geometryType: feature.geometryType,
+            featureId: feature.id,
+            featureState: FeatureStates.stateOf(states, feature.id),
+          );
+          prevHeight = heightPrev != null ? heightProp.eval(prev) : height;
+          prevBase = basePrev != null ? baseProp.eval(prev) : base;
+          prevHeight = _metres(prevHeight);
+          prevBase = _metres(prevBase);
+          if (prevBase > prevHeight) prevBase = prevHeight;
+        }
         height = _metres(height);
         base = _metres(base);
         if (base > height) base = height;
@@ -353,6 +407,8 @@ abstract final class ExtrusionLayouter {
       bases[count] = base;
       heightNext?[count] = nextHeight;
       baseNext?[count] = nextBase;
+      heightPrev?[count] = prevHeight;
+      basePrev?[count] = prevBase;
       classOf[count] = colorClass;
       bounds[count * 4] = meshBounds[p * 4];
       bounds[count * 4 + 1] = meshBounds[p * 4 + 1];
@@ -367,23 +423,26 @@ abstract final class ExtrusionLayouter {
     Int32List? coveredBy;
     final coverStart = mesh.wallCoverStart, covers = mesh.wallCovers;
     if (count > 0 && covers.isNotEmpty) {
-      double mid(Float32List at, Float32List? next, int i) =>
-          next == null ? at[i] : (at[i] + next[i]) / 2;
       final drawnAs = Int32List(n)..fillRange(0, n, -1);
       for (var i = 0; i < count; i++) {
         drawnAs[buildings[i]] = i;
       }
       for (var i = 0; i < count; i++) {
         final p = buildings[i];
-        final floorOf = mid(bases, baseNext, i);
+        final floorOf = ExtrusionLayout._middle(bases, basePrev, baseNext, i);
         for (var w = mesh.wallStart[p]; w < mesh.wallStart[p + 1]; w += 2) {
           final wall = w >> 1;
           var cover = -1;
           var floor = 0.0;
           for (var k = coverStart[wall]; k < coverStart[wall + 1]; k++) {
             final other = drawnAs[covers[k]];
-            if (other < 0 || mid(bases, baseNext, other) > floorOf) continue;
-            final roofOf = mid(heights, heightNext, other);
+            if (other < 0 ||
+                ExtrusionLayout._middle(bases, basePrev, baseNext, other) >
+                    floorOf) {
+              continue;
+            }
+            final roofOf =
+                ExtrusionLayout._middle(heights, heightPrev, heightNext, other);
             if (roofOf > floorOf && (cover < 0 || roofOf > floor)) {
               cover = other;
               floor = roofOf;
@@ -413,6 +472,12 @@ abstract final class ExtrusionLayouter {
       nextBases: baseNext == null
           ? null
           : Float32List.fromList(Float32List.sublistView(baseNext, 0, count)),
+      prevHeights: heightPrev == null
+          ? null
+          : Float32List.fromList(Float32List.sublistView(heightPrev, 0, count)),
+      prevBases: basePrev == null
+          ? null
+          : Float32List.fromList(Float32List.sublistView(basePrev, 0, count)),
       classOf: Uint16List.fromList(Uint16List.sublistView(classOf, 0, count)),
       classes: Int32List.fromList(classes),
       wallCoveredBy: coveredBy,

@@ -149,6 +149,7 @@ List<SymbolInstance> _symbols(Theme theme, TileKey key, int seed) {
     theme: theme,
     data: DisplayTileData(displayKey: key, sources: {'s': tile}),
     styleZoom: key.z.toDouble(),
+    bandStart: 0,
   );
 }
 

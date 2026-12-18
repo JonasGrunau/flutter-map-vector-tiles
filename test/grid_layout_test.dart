@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_vector_tiles/src/core/tile_key.dart';
 import 'package:flutter_map_vector_tiles/src/grid/grid_layout.dart';
+import 'package:flutter_map_vector_tiles/src/zoom_snapping.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -24,6 +25,28 @@ void main() {
   test('display zoom is the floor of camera zoom', () {
     expect(GridLayout.forCamera(camera(zoom: 12.0)).displayZoom, 12);
     expect(GridLayout.forCamera(camera(zoom: 12.9)).displayZoom, 12);
+  });
+
+  test('nearest snapping rounds the camera zoom to the nearest level', () {
+    GridLayout at(double zoom) => GridLayout.forCamera(camera(zoom: zoom),
+        snapping: ZoomSnapping.nearest);
+    expect(at(12.0).displayZoom, 12);
+    expect(at(12.49).displayZoom, 12);
+    expect(at(12.5).displayZoom, 13);
+    expect(at(12.9).displayZoom, 13);
+    expect(at(11.6).displayZoom, 12);
+    expect(at(0.2).displayZoom, 0);
+  });
+
+  test('nearest snapping shrinks tiles, so more of them cover the screen', () {
+    // At 12.6 a floored z12 tile is drawn 1.52× (389 px), a rounded z13
+    // one 0.76× (194 px).
+    int count(GridLayout l) => (l.maxX - l.minX + 1) * (l.maxY - l.minY + 1);
+    final floor = GridLayout.forCamera(camera(zoom: 12.6), buffer: 1);
+    final nearest = GridLayout.forCamera(camera(zoom: 12.6),
+        buffer: 1, snapping: ZoomSnapping.nearest);
+    expect(nearest.displayZoom, 13);
+    expect(count(nearest), greaterThan(count(floor)));
   });
 
   test('covers the viewport around the centre tile', () {

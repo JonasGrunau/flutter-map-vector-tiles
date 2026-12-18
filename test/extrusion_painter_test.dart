@@ -99,10 +99,12 @@ Theme _style(
     });
 
 /// The buildings [layers] lay out of [prepared] over [tile] at
-/// [styleZoom], under [featureStates].
+/// [styleZoom], under [featureStates], for a level shown in the band
+/// starting [bandStart] from it.
 List<ExtrusionTile> _layOut(PreparedTile prepared, List<FillThemeLayer> layers,
         {TileKey tile = _tile,
         double styleZoom = 16,
+        double bandStart = 0,
         FeatureStates? featureStates}) =>
     [
       for (final layout in ExtrusionLayouter.layout(
@@ -112,6 +114,7 @@ List<ExtrusionTile> _layOut(PreparedTile prepared, List<FillThemeLayer> layers,
             sources: <String, PreparedTile>{'s': prepared},
             featureStates: featureStates),
         styleZoom: styleZoom,
+        bandStart: bandStart,
       )!)
         (layout: layout, skip: null, side: 1),
     ];
@@ -337,6 +340,50 @@ void main() {
       16,
       ['get', 'h']
     ];
+
+    test('a level centred on its zoom ramps over its lower half too', () {
+      // ZoomSnapping.nearest shows level 16 from 15.5 to 16.5. Laid out
+      // at 16 and 17 only, every roof would stand at full height from
+      // 15.5 on, where MapLibre has it halfway up.
+      final prepared = _prepare([
+        ([_box(2400, 1900, 2800, 2200)], {'h': 400}),
+        ([_box(2850, 1900, 3500, 2200)], {'h': 6}),
+      ]);
+      final layers = ExtrusionLayouter.layersOf(_style(height: ramp));
+      final centred = _layOut(prepared, layers, styleZoom: 16, bandStart: -0.5)
+          .single
+          .layout;
+      expect(centred.heightAt(0, 15.5), 200);
+      expect(centred.heightAt(0, 15.75), 300);
+      expect(centred.heightAt(1, 15.5), 3);
+      expect(centred.heightAt(0, 16), 400);
+      expect(centred.heightAt(0, 16.4), 400, reason: 'the ramp ends at 16');
+      // The middle of the band orders the buildings, and is 16 itself.
+      expect(centred.sortHeight(0), 400);
+      expect(centred.sortHeight(1), 6);
+
+      // The default band starts at the level: nothing below it to ramp.
+      final floored = _layOut(prepared, layers, styleZoom: 15).single.layout;
+      expect(floored.heightAt(0, 15.5), 200);
+      expect(floored.sortHeight(0), 200);
+    });
+
+    test('a centred layout is not handed to a map with the default band', () {
+      // Two maps over the same data share their layouts; one snapping
+      // its zoom to the nearest level needs the stop below.
+      final prepared = _prepare([
+        ([_box(2400, 1900, 2800, 2200)], {'h': 400}),
+      ]);
+      final layers = ExtrusionLayouter.layersOf(_style(height: ramp));
+      final centred = _layOut(prepared, layers, styleZoom: 16, bandStart: -0.5)
+          .single
+          .layout;
+      final floored = _layOut(prepared, layers, styleZoom: 16).single.layout;
+      expect(identical(centred, floored), isFalse);
+      expect(centred.heightAt(0, 15.5), 200);
+      expect(floored.heightAt(0, 15.5), 400,
+          reason: 'clamped to the start of its own band');
+    });
 
     test('halfway up they draw as the same heights given outright', () async {
       // A tower near the centre, first in the tile, and a low house just

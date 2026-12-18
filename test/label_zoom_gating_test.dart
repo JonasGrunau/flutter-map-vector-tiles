@@ -125,12 +125,18 @@ void main() {
     test('the band: any layer visible somewhere in [z, z + 1)', () {
       // The screen pass gates each frame itself, so a tile of z14 lays
       // out a layer that starts at 14.5.
-      expect(SymbolLayouter.anySymbolLayerCovers(theme(minzoom: 14.5), 14),
-          isTrue);
-      expect(SymbolLayouter.anySymbolLayerCovers(theme(maxzoom: 14.5), 14),
+      expect(
+          SymbolLayouter.anySymbolLayerCovers(theme(minzoom: 14.5), 14,
+              bandStart: 0),
           isTrue);
       expect(
-          SymbolLayouter.anySymbolLayerCovers(theme(minzoom: 15), 14), isFalse);
+          SymbolLayouter.anySymbolLayerCovers(theme(maxzoom: 14.5), 14,
+              bandStart: 0),
+          isTrue);
+      expect(
+          SymbolLayouter.anySymbolLayerCovers(theme(minzoom: 15), 14,
+              bandStart: 0),
+          isFalse);
     });
 
     test('exact: only layers visible at z itself, as paintTile gates', () {
@@ -138,15 +144,15 @@ void main() {
       // so a layer starting at 14.5 would be laid out for nothing.
       expect(
           SymbolLayouter.anySymbolLayerCovers(theme(minzoom: 14.5), 14,
-              exact: true),
+              exact: true, bandStart: 0),
           isFalse);
       expect(
           SymbolLayouter.anySymbolLayerCovers(theme(minzoom: 14.5), 15,
-              exact: true),
+              exact: true, bandStart: 0),
           isTrue);
       expect(
           SymbolLayouter.anySymbolLayerCovers(theme(maxzoom: 14.5), 14,
-              exact: true),
+              exact: true, bandStart: 0),
           isTrue);
     });
   });

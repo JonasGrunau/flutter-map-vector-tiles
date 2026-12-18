@@ -91,6 +91,7 @@ List<Offset> _anchors(
       theme: theme,
       data: DisplayTileData(displayKey: displayKey, sources: {'s': data}),
       styleZoom: styleZoom,
+      bandStart: 0,
     ))
       Offset(
         (displayKey.x * 256 + s.anchor.dx) * f,
@@ -138,12 +139,14 @@ void main() {
       data: DisplayTileData(
           displayKey: const TileKey(16, 0, 0), sources: {'s': z16Data}),
       styleZoom: 16,
+      bandStart: 0,
     );
     final arrivingInstances = SymbolLayouter.layout(
       theme: theme,
       data: DisplayTileData(
           displayKey: const TileKey(17, 0, 0), sources: {'s': z17West}),
       styleZoom: 17,
+      bandStart: 0,
     );
     expect(outgoing, isNotEmpty);
     expect(arrivingInstances, isNotEmpty);

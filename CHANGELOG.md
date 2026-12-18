@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Opt-in line widths closer to MapLibre's between whole zoom levels.
+
+- ✨ **Zoom snapping**, opt-in with `VectorTileLayer.zoomSnapping:
+  ZoomSnapping.nearest`: tile images are drawn for the nearest zoom
+  level rather than the one below, the way flutter_map's raster
+  `TileLayer` and MapLibre's raster sources pick theirs. They then scale
+  between 0.71× and 1.41× instead of 1× to 2×, so roads and borders no
+  longer grow up to about twice the style's width just below each whole
+  zoom (+60–70% against MapLibre GL JS at 14.99 and 15.99 in the
+  measurements reported in #48) and the images stay sharper. The cost:
+  layers and filters the style switches at a whole zoom switch half a
+  level early, since the image for zoom 14 is shown from 13.5 to 14.5,
+  and about 1.4× as many tiles are on screen, which the automatic
+  `rasterCacheMaxBytes` budget now allows for. Labels in the default
+  `LabelMode.screen`, heatmaps and 3D buildings keep their layer's
+  `minzoom` / `maxzoom` at the exact zoom. `ZoomSnapping.floor` stays
+  the default, so no map changes on update; see
+  [Line widths between whole zooms](doc/CONFIGURATION.md#line-widths-between-whole-zooms-zoomsnapping).
+
 ## 2.12.0
 
 Opt-in 3D buildings, drawn the way MapLibre GL draws them when the
