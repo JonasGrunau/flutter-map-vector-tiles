@@ -342,6 +342,7 @@ void main() {
             theme: theme,
             data: DisplayTileData(displayKey: displayKey, sources: {'s': tile}),
             styleZoom: displayKey.z.toDouble(),
+            bandStart: 0,
           ))
             instance.text,
         ];

@@ -31,3 +31,4 @@ export 'src/vector_tile_layer.dart';
 // FeatureQueryHost stays internal: it is how a layer attaches itself.
 export 'src/vector_tile_layer_controller.dart'
     show RenderedFeature, VectorTileLayerController;
+export 'src/zoom_snapping.dart' show ZoomSnapping;

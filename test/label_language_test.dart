@@ -601,6 +601,7 @@ void main() {
         theme: theme,
         data: DisplayTileData(displayKey: key, sources: {'v': prepared}),
         styleZoom: 14,
+        bandStart: 0,
       );
       return [for (final instance in instances) instance.text];
     }

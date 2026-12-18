@@ -128,7 +128,8 @@ void main() {
         TileRasterizer.rasterize(
                 theme: theme, data: data, styleZoom: 14, devicePixelRatio: 1)
             ?.dispose();
-        SymbolLayouter.layout(theme: theme, data: data, styleZoom: 14);
+        SymbolLayouter.layout(
+            theme: theme, data: data, styleZoom: 14, bandStart: 0);
       }
       sw.stop();
       // ignore: avoid_print

@@ -4,6 +4,7 @@ Every option of `VectorTileLayer` and `StyleReader`, what the caches hold, and h
 
 - [Layer options](#layer-options)
 - [Understanding `TileOffset`](#understanding-tileoffset)
+- [Line widths between whole zooms: `zoomSnapping`](#line-widths-between-whole-zooms-zoomsnapping)
 - [Frame budget and profiling](#frame-budget-and-profiling)
 - [Memory compared with `vector_map_tiles`](#memory-compared-with-vector_map_tiles)
 
@@ -30,6 +31,7 @@ vt.VectorTileLayer(
   showLabels: true,
   labelMode: vt.LabelMode.screen,              // or .tile: labels baked into tiles
   extrusionMode: vt.ExtrusionMode.flat,        // or .perspective: 3D buildings
+  zoomSnapping: vt.ZoomSnapping.floor,         // or .nearest: closer line widths
   controller: myController,                    // queries + feature state, optional
   retainAllProperties: false,                  // keep properties the style never reads
   logger: const vt.Logger.console(),           // see style warnings in debug
@@ -45,12 +47,13 @@ vt.VectorTileLayer(
 | `diskCacheTtl` | 14 days | freshness window: younger tiles skip the network, older ones still paint instantly and refresh in the background. ⚠️ Respect your provider's terms |
 | `cachePath` | app support dir | your own directory, to control or clear it (ignored on web) |
 | `memoryCacheMaxBytes` | 24 MB | decoded tile budget per source. The caches are shared process-wide, so the most recently mounted layer's value wins |
-| `rasterCacheMaxBytes` | sized for the device | finished-tile budget: zooming back to a recent level, or reopening the same style, paints instantly instead of re-rendering. These are GPU texture bytes (plus, with 3D buildings, the buildings each tile holds), roughly 1 MB per tile at devicePixelRatio 2 and 2.25 MB at 3, and a phone screenful is 25 to 35 tiles, so a *single* level costs about 80 MB on a large dpr-3 phone. The default measures your viewport and dpr and budgets 2.5 screenfuls, clamped to 64 to 256 MB, so a zoom round trip keeps the level it returns to. Pass a byte count to pin it, or `0` to disable |
+| `rasterCacheMaxBytes` | sized for the device | finished-tile budget: zooming back to a recent level, or reopening the same style, paints instantly instead of re-rendering. These are GPU texture bytes (plus, with 3D buildings, the buildings each tile holds), roughly 1 MB per tile at devicePixelRatio 2 and 2.25 MB at 3, and a phone screenful is 25 to 35 tiles (35 to 50 with `ZoomSnapping.nearest`, whose tiles shrink to 0.71×), so a *single* level costs about 80 MB on a large dpr-3 phone. The default measures your viewport and dpr and budgets 2.5 screenfuls, clamped to 64 to 256 MB, so a zoom round trip keeps the level it returns to. Pass a byte count to pin it, or `0` to disable |
 | `tileFadeDuration` | 150 ms | fade-in of newly rendered tiles. Tiles from the finished-tile cache fade only when retained imagery lies beneath to cross-fade over; with nothing beneath, as on a reopened map or in the ring a zoom-out exposes, ready imagery appears at once rather than fading over the background. `Duration.zero` disables |
 | `labelFadeDuration` | 150 ms | fade of appearing *and* departing labels and icons, one fade state per label identity, so a label carried across a zoom level never re-fades or blinks. Also how often collision is re-decided, capped at 300 ms: camera and candidate changes wait at most one interval, while an unchanged map schedules no further placement work. `Duration.zero` restores instant pops and per-frame collision, and immediately finishes a fade already in progress; on a Nothing Phone (1) that took the peak GPU memory from 391–409 to 317–320 MB and cost frames ([compare/RESULTS.md](../compare/RESULTS.md)). No effect with `LabelMode.tile`, where labels fade in with their tile |
 | `showLabels` | `true` | disables the whole symbol pass when `false`; toggling it re-lays-out the tiles already on screen |
 | `labelMode` | `LabelMode.screen` | where labels and icons are drawn: every frame in screen space, or once into each tile's image (`LabelMode.tile`, what `vector_map_tiles` calls raster mode). Changing it re-renders the tiles already on screen. See [Choosing a label mode](LABELS.md#choosing-a-label-mode) |
 | `extrusionMode` | `ExtrusionMode.flat` | how `fill-extrusion` layers are drawn: flat in the tile images, as every release before 3D buildings drew them, or opted into with `ExtrusionMode.perspective`, as 3D buildings leaning away from the screen centre, the way MapLibre draws them looking straight down (UI-thread time every frame the map moves). Always flat with `LabelMode.tile`. See [3D buildings](STYLE_SUPPORT.md#3d-buildings) |
+| `zoomSnapping` | `ZoomSnapping.floor` | which zoom level the tile images are drawn for: the one below the camera's zoom, or, opted into with `ZoomSnapping.nearest`, the nearest one, for line widths much closer to MapLibre's between whole zooms. Zoom cuts at whole zooms then move half a level early. Changing it rebuilds the tiles. See [Line widths between whole zooms](#line-widths-between-whole-zooms-zoomsnapping) |
 | `controller` | none | a `VectorTileLayerController` to ask what is drawn where and to set feature state. See [Querying features and feature state](QUERYING.md) |
 | `retainAllProperties` | `false` | decode every feature property, not only those the style reads, so query results carry them all. Costs memory and decode time, see below |
 
@@ -102,6 +105,39 @@ authored against that convention.
 - `TileOffset.none` evaluates the style at flutter_map's zoom directly, so
   everything appears one zoom earlier and larger. The legacy
   `vector_map_tiles` default, if you need parity with it.
+
+## Line widths between whole zooms: `zoomSnapping`
+
+Tile geometry is drawn once per zoom level into an image, and that image
+is scaled for every zoom in between until the next level replaces it.
+Whatever is sized in pixels scales with it: line widths, dashes, icons
+and, with `LabelMode.tile`, the text. MapLibre GL sizes lines at the
+exact zoom every frame instead, so the question is which level to draw
+for a given zoom.
+
+| | `ZoomSnapping.floor` (default) | `ZoomSnapping.nearest` |
+|---|---|---|
+| Level drawn at zoom 14.6 | 14 | 15 |
+| Image scale | 1× up to 2× | 0.71× up to 1.41× |
+| Line widths compared with MapLibre | exact at whole zooms, up to about 2× too wide just below the next one | exact at whole zooms, 0.71× to 1.41× in between, centred on the style's width |
+| Sharpness | images stretched up to 2× soften just below each whole zoom | never stretched past 1.41× |
+| Something the style switches at a whole zoom (`minzoom: 14`, `["step", ["zoom"], …, 14, …]`) | switches at exactly 14, as in MapLibre | switches at 13.5: the image for 14 is shown from 13.5 to 14.5 |
+| Tiles held, with the buffer ring | fewer: on a 402×874 phone screen 22 on average, 35 at most | about 1.4× as many: 30 on average, 48 at most, so more to draw and to cache |
+
+`floor` is the default because it keeps a style's zoom cuts where MapLibre
+has them, and because a map must not change on a package update. Pick
+`nearest` when your style's line widths matter more than where those cuts
+fall, for instance for roads and borders that look too heavy just below
+each whole zoom. It is the rule flutter_map's raster `TileLayer` and
+MapLibre's own raster sources use to pick a level.
+
+With the default `LabelMode.screen`, a symbol layer's own `minzoom` and
+`maxzoom` still cut labels at the exact zoom in both modes, because the
+label pass checks them every frame. What a symbol layer reads from the
+zoom when its labels are laid out (a zoom-dependent filter or
+`text-field`, say) switches with the tile images, at the half level under
+`nearest`. Heatmaps and 3D buildings likewise follow their layer's zoom
+range every frame.
 
 ## Frame budget and profiling
 

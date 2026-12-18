@@ -50,6 +50,7 @@ import 'text/glyph_source.dart';
 import 'tile_offset.dart';
 import 'tile_providers.dart';
 import 'vector_tile_layer_controller.dart';
+import 'zoom_snapping.dart';
 
 /// A vector tile layer for `flutter_map`, drawing a MapLibre-style
 /// [Theme] from MVT tile sources.
@@ -163,8 +164,9 @@ class VectorTileLayer extends StatefulWidget {
   /// ~1 MiB at devicePixelRatio 2, ~2.25 MiB at 3, in either
   /// [labelMode], since [LabelMode.tile] draws its labels into that
   /// same texture — and one phone viewport is ~25-35 tiles per zoom
-  /// level, so a *single* level runs
-  /// to ~80 MiB on a large dpr-3 phone. That is why a fixed default is
+  /// level (~35-50 with [ZoomSnapping.nearest], whose tiles shrink to
+  /// 0.71×), so a *single* level runs to ~80 MiB on a large dpr-3
+  /// phone. That is why a fixed default is
   /// the wrong shape: the 64 MiB this used to default to held about two
   /// levels at dpr 2 but under one at dpr 3, so on exactly the densest
   /// devices a zoom round trip evicted the level it was returning to
@@ -188,6 +190,15 @@ class VectorTileLayer extends StatefulWidget {
   /// ([ExtrusionMode.perspective]) — see [ExtrusionMode]. With
   /// [LabelMode.tile] they are always flat.
   final ExtrusionMode extrusionMode;
+
+  /// Which zoom level the tile images are drawn for: the one below the
+  /// camera's zoom ([ZoomSnapping.floor], the default), so images scale
+  /// 1× to 2× and zoom cuts at whole zooms match MapLibre, or, opted
+  /// into, the nearest one ([ZoomSnapping.nearest]), so images scale
+  /// 0.71× to 1.41× and line widths stay much closer to MapLibre's
+  /// between whole zooms, while those cuts move half a level early and
+  /// about 1.4× as many tiles are on screen — see [ZoomSnapping].
+  final ZoomSnapping zoomSnapping;
 
   /// Queries this layer's rendered features and sets the feature state
   /// its style reads — see [VectorTileLayerController]. Optional: a layer
@@ -228,6 +239,7 @@ class VectorTileLayer extends StatefulWidget {
     this.showLabels = true,
     this.labelMode = LabelMode.screen,
     this.extrusionMode = ExtrusionMode.flat,
+    this.zoomSnapping = ZoomSnapping.floor,
     this.controller,
     this.retainAllProperties = false,
     this.logger = const Logger.noop(),
@@ -301,14 +313,18 @@ class VectorTileLayer extends StatefulWidget {
   /// screenfuls, clamped to a sane range.
   ///
   /// The tile count mirrors `GridLayout.forCamera(buffer: 1)`: a screen
-  /// spans at most `ceil(extent / 256) + 1` tiles per axis, plus one
-  /// each side for the buffer ring.
+  /// spans at most `ceil(extent / size) + 1` tiles per axis, plus one
+  /// each side for the buffer ring, `size` being the smallest a tile is
+  /// drawn under [snapping] — 256 logical pixels with
+  /// [ZoomSnapping.floor], about 181 with [ZoomSnapping.nearest].
   @visibleForTesting
-  static int autoRasterCacheBytesFor(Size viewport, double devicePixelRatio) {
+  static int autoRasterCacheBytesFor(Size viewport, double devicePixelRatio,
+      {ZoomSnapping snapping = ZoomSnapping.floor}) {
     final tilePx = displayTileSize * devicePixelRatio;
     final tileBytes = tilePx * tilePx * 4;
-    final tilesX = (viewport.width / displayTileSize).ceil() + 3;
-    final tilesY = (viewport.height / displayTileSize).ceil() + 3;
+    final onScreen = displayTileSize * snapping.minTileScale;
+    final tilesX = (viewport.width / onScreen).ceil() + 3;
+    final tilesY = (viewport.height / onScreen).ceil() + 3;
     final perLevel = tilesX * tilesY * tileBytes;
     return (perLevel * _cacheLevels)
         .round()
@@ -1011,12 +1027,14 @@ class _VectorTileLayerState extends State<VectorTileLayer>
                 _extrusionLayers.where((layer) => layer.source == sourceId),
                 minimumZoom: provider.minimumZoom,
                 maximumZoom: provider.maximumZoom,
+                bandStart: _bandStart,
               )
             : null,
         filterPlan: TileFilterPlan(
           widget.theme.layers.where((layer) => layer.source == sourceId),
           minimumZoom: provider.minimumZoom,
           maximumZoom: provider.maximumZoom,
+          bandStart: _bandStart,
         ),
         diskCache: _diskCache,
         memoryCacheMaxBytes: widget.memoryCacheMaxBytes,
@@ -1245,6 +1263,9 @@ class _VectorTileLayerState extends State<VectorTileLayer>
         oldWidget.tileProviders != widget.tileProviders ||
         oldWidget.rasterSources != widget.rasterSources ||
         oldWidget.tileOffset.zoomOffset != widget.tileOffset.zoomOffset ||
+        // The level drawn for a zoom, and with it every zoom band the
+        // stores' filter and mesh plans were built for.
+        oldWidget.zoomSnapping != widget.zoomSnapping ||
         oldWidget.retainAllProperties != widget.retainAllProperties) {
       _buildStores();
     } else if (refresh) {
@@ -1367,7 +1388,10 @@ class _VectorTileLayerState extends State<VectorTileLayer>
         '${promoteIds.isEmpty ? '' : '|promoteId:${promoteIds.join(',')}'}'
         // Cached labels carry their feature's properties, which are
         // all of them only with this set.
-        '${widget.retainAllProperties ? '|retainAllProperties' : ''}';
+        '${widget.retainAllProperties ? '|retainAllProperties' : ''}'
+        // A level's symbols, heatmap points and buildings are laid out
+        // for the zoom band it is shown in.
+        '${widget.zoomSnapping == ZoomSnapping.floor ? '' : '|${widget.zoomSnapping.name}'}';
   }
 
   /// Memoized [_signatureOf] for the current widget: it is consulted on
@@ -1401,7 +1425,8 @@ class _VectorTileLayerState extends State<VectorTileLayer>
   int _rasterCacheBytesOf(VectorTileLayer layer) =>
       layer.rasterCacheMaxBytes == VectorTileLayer.autoRasterCacheBytes
           ? VectorTileLayer.autoRasterCacheBytesFor(
-              _viewportSize, _devicePixelRatio)
+              _viewportSize, _devicePixelRatio,
+              snapping: layer.zoomSnapping)
           : layer.rasterCacheMaxBytes;
 
   /// The viewport the automatic budget is sized against, refreshed in
@@ -1451,6 +1476,10 @@ class _VectorTileLayerState extends State<VectorTileLayer>
   double _styleZoomOf(double displayZoom) =>
       math.max(0, displayZoom + widget.tileOffset.zoomOffset);
 
+  /// Where a level's zoom band starts relative to it, under the
+  /// widget's [VectorTileLayer.zoomSnapping].
+  double get _bandStart => widget.zoomSnapping.bandStart;
+
   /// Whether the per-frame screen-space label pass runs. With
   /// [LabelMode.tile] the labels are in the tile images and tiles carry
   /// no placement candidates, so none of its bookkeeping applies.
@@ -1462,7 +1491,8 @@ class _VectorTileLayerState extends State<VectorTileLayer>
       widget.showLabels && widget.labelMode == LabelMode.tile;
 
   void _updateGrid(MapCamera camera) {
-    final layout = GridLayout.forCamera(camera, buffer: 1);
+    final layout =
+        GridLayout.forCamera(camera, buffer: 1, snapping: widget.zoomSnapping);
 
     // The integer tile bounds only change when the viewport crosses a
     // tile boundary or the zoom floor moves; on most gesture frames the
@@ -2177,7 +2207,7 @@ class _VectorTileLayerState extends State<VectorTileLayer>
       sources.isNotEmpty &&
       SymbolLayouter.anySymbolLayerCovers(
           widget.theme, _styleZoomOf(tile.key.z.toDouble()),
-          exact: _tileLabels);
+          bandStart: _bandStart, exact: _tileLabels);
 
   /// Wall-clock the render pump may spend per frame. Checked before
   /// every job, between the layers of a raster job's recording and
@@ -2491,6 +2521,7 @@ class _VectorTileLayerState extends State<VectorTileLayer>
           theme: widget.theme,
           data: data,
           styleZoom: styleZoom,
+          bandStart: _bandStart,
           exact: _tileLabels);
     }
     if (!job.glyphsSettled) {
@@ -2717,7 +2748,10 @@ class _VectorTileLayerState extends State<VectorTileLayer>
     if (!HeatmapLayouter.any(widget.theme)) return const [];
     if (!HeatmapLayouter.hasSource(widget.theme, data)) return null;
     return HeatmapLayouter.layout(
-        theme: widget.theme, data: data, styleZoom: styleZoom);
+        theme: widget.theme,
+        data: data,
+        styleZoom: styleZoom,
+        bandStart: _bandStart);
   }
 
   /// The 3D buildings of a tile whose image is being published — none
@@ -2728,7 +2762,10 @@ class _VectorTileLayerState extends State<VectorTileLayer>
       DisplayTileData data, double styleZoom) {
     if (!_perspectiveExtrusions) return const [];
     return ExtrusionLayouter.layout(
-        layers: _extrusionLayers, data: data, styleZoom: styleZoom);
+        layers: _extrusionLayers,
+        data: data,
+        styleZoom: styleZoom,
+        bandStart: _bandStart);
   }
 
   /// The buildings on offer to the extrusion painter: every finished

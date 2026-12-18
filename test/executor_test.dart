@@ -54,7 +54,8 @@ PrepareInput _filtered(int x) => PrepareInput(
       layerProperties: const {
         'poi': {'class'}
       },
-      filterIds: TileFilterPlan(_theme.layers, minimumZoom: 0, maximumZoom: 0)
+      filterIds: TileFilterPlan(_theme.layers,
+              minimumZoom: 0, maximumZoom: 0, bandStart: 0)
           .idsAt(0),
     );
 

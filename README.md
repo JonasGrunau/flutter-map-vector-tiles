@@ -172,6 +172,7 @@ Everything has a default. The ones you are most likely to touch:
 | `glyphs` | none | `style.glyphs`: labels in the style's own fonts instead of the system font |
 | `labelMode` | `LabelMode.screen` | `LabelMode.tile` bakes labels into the tiles: no per-frame label cost, but they turn with the map |
 | `extrusionMode` | `ExtrusionMode.flat` | `ExtrusionMode.perspective` draws `fill-extrusion` layers as 3D buildings |
+| `zoomSnapping` | `ZoomSnapping.floor` | `ZoomSnapping.nearest` keeps line widths closer to MapLibre's between whole zooms; zoom cuts at whole zooms then move half a level early |
 | `tileOffset` | `TileOffset.maplibre` | renders 512 px styles as their authors designed them; `TileOffset.none` shows one zoom level more detail |
 | `diskCacheMaximumSizeInBytes` | 50 MB | disk cache for tiles; `0` turns it off |
 | `diskCacheTtl` | 14 days | how long a cached tile skips the network |

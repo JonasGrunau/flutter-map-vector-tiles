@@ -317,22 +317,26 @@ class SymbolLayouter {
   static int debugLayoutMicros = 0;
 
   /// Whether any symbol layer of [theme] is visible somewhere in the
-  /// zoom band [styleZoom, styleZoom + 1) — the render pump skips the
-  /// symbol phase entirely below the first symbol minzoom, so
-  /// label-free zooms pay nothing for it. [exact] asks about [styleZoom]
-  /// itself instead, as for [layout].
+  /// zoom band `[styleZoom + bandStart, styleZoom + bandStart + 1)` —
+  /// the render pump skips the symbol phase entirely below the first
+  /// symbol minzoom, so label-free zooms pay nothing for it. [exact]
+  /// asks about [styleZoom] itself instead, as for [layout].
   static bool anySymbolLayerCovers(Theme theme, double styleZoom,
-      {bool exact = false}) {
+      {required double bandStart, bool exact = false}) {
     for (final layer in theme.layers) {
-      if (layer is SymbolThemeLayer && _covers(layer, styleZoom, exact)) {
+      if (layer is SymbolThemeLayer &&
+          _covers(layer, styleZoom, bandStart, exact)) {
         return true;
       }
     }
     return false;
   }
 
-  static bool _covers(SymbolThemeLayer layer, double styleZoom, bool exact) =>
-      exact ? layer.coversZoom(styleZoom) : layer.coversZoomBand(styleZoom);
+  static bool _covers(SymbolThemeLayer layer, double styleZoom,
+          double bandStart, bool exact) =>
+      exact
+          ? layer.coversZoom(styleZoom)
+          : layer.coversZoomBand(styleZoom, bandStart: bandStart);
 
   /// [exact] lays out only the layers visible at [styleZoom] itself, for
   /// labels drawn into the tile (`LabelMode.tile`), which
@@ -342,6 +346,7 @@ class SymbolLayouter {
     required Theme theme,
     required DisplayTileData data,
     required double styleZoom,
+    required double bandStart,
     bool exact = false,
   }) {
     debugLayoutCount++;
@@ -350,10 +355,11 @@ class SymbolLayouter {
     for (var i = 0; i < theme.layers.length; i++) {
       final layer = theme.layers[i];
       // A tile of this level is painted at fractional style zooms in
-      // [styleZoom, styleZoom + 1); any layer whose range intersects
-      // that band is laid out, and the label pass gates each frame at
-      // the exact fractional zoom.
-      if (layer is! SymbolThemeLayer || !_covers(layer, styleZoom, exact)) {
+      // [styleZoom + bandStart, styleZoom + bandStart + 1); any layer
+      // whose range intersects that band is laid out, and the label
+      // pass gates each frame at the exact fractional zoom.
+      if (layer is! SymbolThemeLayer ||
+          !_covers(layer, styleZoom, bandStart, exact)) {
         continue;
       }
       final source = layer.source;

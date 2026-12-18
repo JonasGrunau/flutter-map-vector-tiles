@@ -77,6 +77,7 @@ List<SymbolInstance> _layout(
         rasters: const {},
       ),
       styleZoom: display.z.toDouble(),
+      bandStart: 0,
     );
 
 PreparedFeature _line(List<double> coords, String name) {

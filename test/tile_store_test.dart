@@ -98,8 +98,8 @@ void main() {
           layerProperties: {
             'water': {'class'},
           },
-          filterPlan:
-              TileFilterPlan(theme.layers, minimumZoom: 0, maximumZoom: 14),
+          filterPlan: TileFilterPlan(theme.layers,
+              minimumZoom: 0, maximumZoom: 14, bandStart: 0),
         );
 
     test('are resolved by native workers, and by the UI isolate on web',

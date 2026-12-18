@@ -277,6 +277,7 @@ void main() {
           }).layers,
           minimumZoom: 0,
           maximumZoom: 14,
+          bandStart: 0,
         );
 
     test('a data tile gets a mesh only at a zoom its 3D layer draws', () {

@@ -5,12 +5,16 @@ import 'package:flutter_map/flutter_map.dart';
 
 import '../core/tile_key.dart';
 import '../core/tile_zoom.dart';
+import '../zoom_snapping.dart';
 
 /// Visible display-tile computation for a camera.
 ///
-/// Display tiles are 256 logical px and live at `floor(camera.zoom)`,
-/// like flutter_map's raster `TileLayer`. Keys are *unwrapped* — x may
-/// be outside `0..2^z` when the world repeats; wrap at fetch time.
+/// Display tiles are 256 logical px and live at the level [ZoomSnapping]
+/// picks for the camera's zoom: `floor(camera.zoom)` by default, so a
+/// tile is only ever scaled up (1× to 2×), or `round(camera.zoom)` with
+/// [ZoomSnapping.nearest], as flutter_map's raster `TileLayer` picks its
+/// level, so it scales 0.71× to 1.41×. Keys are *unwrapped* — x may be
+/// outside `0..2^z` when the world repeats; wrap at fetch time.
 class GridLayout {
   final int displayZoom;
 
@@ -25,8 +29,12 @@ class GridLayout {
     required this.maxY,
   });
 
-  factory GridLayout.forCamera(MapCamera camera, {int buffer = 0}) {
-    final displayZoom = camera.zoom.floor().clamp(0, 30);
+  factory GridLayout.forCamera(
+    MapCamera camera, {
+    int buffer = 0,
+    ZoomSnapping snapping = ZoomSnapping.floor,
+  }) {
+    final displayZoom = snapping.displayZoomFor(camera.zoom);
     final scale = camera.getZoomScale(camera.zoom, displayZoom.toDouble());
     final pixelCenter =
         camera.projectAtZoom(camera.center, displayZoom.toDouble());

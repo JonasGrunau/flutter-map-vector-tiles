@@ -122,6 +122,7 @@ Widget app(
   Duration tileFadeDuration = Duration.zero,
   double initialZoom = 14,
   Theme? theme,
+  ZoomSnapping zoomSnapping = ZoomSnapping.floor,
 }) =>
     MaterialApp(
       home: RepaintBoundary(
@@ -139,6 +140,7 @@ Widget app(
               // Style zoom == display zoom keeps the test arithmetic plain.
               tileOffset: TileOffset.none,
               tileFadeDuration: tileFadeDuration,
+              zoomSnapping: zoomSnapping,
               concurrency: 1,
               cachePath: cachePath,
               diskCacheMaximumSizeInBytes: cachePath == null ? 0 : 1024 * 1024,
@@ -182,6 +184,15 @@ Future<List<_Pixel>> _pixels(
   });
   image.dispose();
   return read!;
+}
+
+/// Colours down the vertical line at [fx] of the rendered map, one per
+/// device pixel row, from a single snapshot.
+Future<List<Color>> pixelColumn(WidgetTester tester, double fx) async {
+  final h = tester.view.physicalSize.height.round();
+  final pixels =
+      await _pixels(tester, [for (var y = 0; y < h; y++) (fx, (y + 0.5) / h)]);
+  return [for (final p in pixels) Color.fromARGB(p.a, p.r, p.g, p.b)];
 }
 
 /// Colour at the centre of the rendered map.

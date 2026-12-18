@@ -61,6 +61,7 @@ List<ExtrusionLayout> _buildings(TileKey tile) {
     data: DisplayTileData(
         displayKey: tile, sources: <String, PreparedTile>{'s': prepared}),
     styleZoom: tile.z.toDouble(),
+    bandStart: 0,
   )!;
 }
 

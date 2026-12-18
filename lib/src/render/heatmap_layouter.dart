@@ -123,19 +123,21 @@ abstract final class HeatmapLayouter {
   }
 
   /// The points of every heatmap layer of [theme] visible somewhere in
-  /// the band [styleZoom, styleZoom + 1) — the density pass gates each
-  /// layer at the exact zoom — in theme order; an entry for every such
-  /// layer, possibly empty. Only point features count, as with circle
+  /// the band `[styleZoom + bandStart, styleZoom + bandStart + 1)` —
+  /// the density pass gates each layer at the exact zoom — in theme
+  /// order; an entry for every such layer, possibly empty. Only point features count, as with circle
   /// layers. Descendant sources are ignored: they only stand in for
   /// geometry while a zoom-out loads.
   static List<HeatmapPoints> layout({
     required Theme theme,
     required DisplayTileData data,
     required double styleZoom,
+    required double bandStart,
   }) {
     final out = <HeatmapPoints>[];
     for (final layer in theme.layers) {
-      if (layer is! HeatmapThemeLayer || !layer.coversZoomBand(styleZoom)) {
+      if (layer is! HeatmapThemeLayer ||
+          !layer.coversZoomBand(styleZoom, bandStart: bandStart)) {
         continue;
       }
       out.add(_layoutLayer(layer, data, styleZoom));

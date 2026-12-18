@@ -10,7 +10,7 @@ MapLibre style engine, the tile pipeline and rendering all live here.
 ```
 style.json ──► StyleReader ──► Theme (compiled layers + expressions)
                                   │
-camera ──► TileGrid (visible display tiles at floor(zoom))
+camera ──► TileGrid (visible display tiles at floor(zoom), or round(zoom))
                                   │
 display tile (z,x,y) ─► data tile key (clamped to source maxZoom)
      │
@@ -73,8 +73,23 @@ timeline events (`VT render pump`, `VT rasterize`, `VT symbols`,
 Geometry (background/fill/line) is rasterized **once** per display tile
 into a GPU-resident `ui.Image` via `Picture.toImageSync`; the per-frame
 cost of pan/zoom/rotate is just textured quads, like a raster tile layer.
-Between integer zooms the images scale (max 2×) exactly as raster maps
-do; on crossing a zoom level, new display tiles are rasterized from the
+Between integer zooms the images scale exactly as raster maps do. Which
+level a zoom draws is `VectorTileLayer.zoomSnapping`: by default
+`floor(zoom)` (`ZoomSnapping.floor`), so the images scale 1× to 2× and a
+level is shown over the band `[z, z + 1)`, where a style's whole-zoom
+cuts fall exactly as in MapLibre; opted into, `round(zoom)`
+(`ZoomSnapping.nearest`, the rule flutter_map's raster `TileLayer` and
+MapLibre's raster sources use), so they scale 0.71× to 1.41× — line
+widths stay within that factor of the style's instead of reaching 2× —
+and a level is shown over `[z - 0.5, z + 0.5)`. Everything laid out per
+level for the zooms it is shown at takes that band from
+`ZoomSnappingBand.bandStart` (0 or -0.5): the symbol, heatmap and
+extrusion layouters' `coversZoomBand`, `drawsDataZoom` behind the
+worker's `TileFilterPlan` and `TileMeshPlan` (whose mesh signature
+carries the band, so maps snapping differently never share decoded
+tiles missing each other's meshes), the finished-tile cache signature,
+and `autoRasterCacheBytesFor`, which sizes for the smallest tile drawn
+(about 181 px under `nearest`). On crossing a zoom level, new display tiles are rasterized from the
 already-decoded data tile, while the previous zoom's images are retained
 and drawn underneath until replacements are ready (no white flicker).
 The retained level is released the moment every current tile is
@@ -481,7 +496,8 @@ bisecting from the midpoint. When the next level brings its own data
 tiles the clipped parts differ, the midpoint moves with them, and the
 fade tracker cross-fades the name as below. It runs as its own budgeted job after the
 tile's raster (skipped entirely when no symbol layer intersects the
-tile's zoom band),
+tile's zoom band, `[z, z + 1)` or, with `ZoomSnapping.nearest`,
+`[z - 0.5, z + 0.5)`),
 and the tile's label text is shaped into the caches before the first
 frame that can draw it, never during paint.
 
@@ -1231,7 +1247,12 @@ style can control. Three stages:
   reads the zoom is keyed by integer zoom; a height or base reading the
   zoom and the feature is evaluated at both ends of the level and
   blended per frame, MapLibre's two-stop composite evaluation with a
-  linear factor. One reading `feature-state` is laid out again under
+  linear factor. Under `ZoomSnapping.nearest` the level's band reaches
+  half a level below it, so such a layout is also evaluated at the level
+  below (`prevHeights` / `prevBases`), blends towards it under the
+  level's own zoom, takes the level itself as the middle of the band
+  that orders the buildings, and is cached apart from the default
+  band's layout of the same tile. One reading `feature-state` is laid out again under
   each new state version: a state change re-lays out the buildings of
   the tiles whose data holds a changed id rather than re-rasterizing
   their images, and leaves every other tile's as it was — a new layout
@@ -1383,11 +1404,12 @@ follow-up, not something this mode attempts.
 
 The other limits follow from the image. Text is evaluated at the tile's
 integer style zoom and drawn at that size, then scales with the tile
-(1× up to 2× before the next level replaces it), and turns with the map
-under rotation. A symbol layer's zoom range is applied per tile zoom
-level rather than at the exact fractional zoom — `minzoom: 12.2` shows
-from 13, `maxzoom: 16.5` until 17, as geometry layers already do in
-both modes — and the `maxzoom` ramp is evaluated at that level too. The
+(1× up to 2× before the next level replaces it, 0.71× to 1.41× with
+`ZoomSnapping.nearest`), and turns with the map under rotation. A
+symbol layer's zoom range is applied per tile zoom level rather than at
+the exact fractional zoom — `minzoom: 12.2` shows from 13, `maxzoom:
+16.5` until 17 (from 12.5 and until 16.5 with `ZoomSnapping.nearest`),
+as geometry layers already do in both modes — and the `maxzoom` ramp is evaluated at that level too. The
 layouter applies the same gate in this mode (`exact`), rather than the
 screen pass's band, so a layer the tile will not draw is neither laid
 out nor shaped. Labels fade in with their tile over

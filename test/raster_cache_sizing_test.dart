@@ -52,6 +52,18 @@ void main() {
       expect(huge, 256 * 1024 * 1024);
     });
 
+    test('sizes for the smaller tiles of nearest snapping', () {
+      // 400×400 at dpr 3, inside the clamp either way: floor's 256-px
+      // tiles span 2 per axis, nearest's ~181-px ones 3, each plus 3 for
+      // the partial tile and the buffer ring.
+      const viewport = Size(400, 400);
+      final floor = VectorTileLayer.autoRasterCacheBytesFor(viewport, 3);
+      final nearest = VectorTileLayer.autoRasterCacheBytesFor(viewport, 3,
+          snapping: ZoomSnapping.nearest);
+      expect(floor, (5 * 5 * 2.5 * _tileBytes(3)).round());
+      expect(nearest, (6 * 6 * 2.5 * _tileBytes(3)).round());
+    });
+
     test('is monotonic in viewport size', () {
       var previous = 0;
       for (final h in [400.0, 800.0, 1200.0, 1600.0]) {

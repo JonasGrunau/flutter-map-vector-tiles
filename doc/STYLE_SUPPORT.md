@@ -4,6 +4,7 @@ Which parts of the MapLibre style spec are drawn, and where the result differs f
 
 - [Layer types](#layer-types)
 - [Geometry properties not drawn](#geometry-properties-not-drawn)
+- [Between whole zoom levels](#between-whole-zoom-levels)
 - [Icons](#icons)
 - [Symbol properties](#symbol-properties)
 - [Heatmaps](#heatmaps)
@@ -42,6 +43,31 @@ tiles were drawn. A blurred casing (`line-gap-width`) softens only its
 outer edge, and a blurred dashed line running exactly along a tile axis
 is drawn sharp: Impeller, Flutter's renderer on iOS and Android, draws
 those two wrongly when blurred.
+
+## Between whole zoom levels
+
+Geometry (fills, lines, circles, patterns, hillshades, flat extrusions
+and, with `LabelMode.tile`, labels) is drawn once per zoom level, at
+that level's whole style zoom, and the image is scaled until the next
+level replaces it. So, unlike MapLibre:
+
+- what is sized in pixels (line widths, dashes, offsets, icons) scales
+  with the image instead of following the style's zoom ramp: with the
+  default `ZoomSnapping.floor` up to twice as wide just below each whole
+  zoom, with `ZoomSnapping.nearest` between 0.71× and 1.41×;
+- a geometry layer's `minzoom` / `maxzoom`, and a filter or property
+  that reads the zoom, are applied at the level's zoom. With the default
+  each level covers the zooms up to the next one, so a cut at a whole
+  zoom falls exactly where MapLibre has it, and `minzoom: 12.2` shows
+  from 13. With `ZoomSnapping.nearest` each level covers half a zoom
+  either side of it: a cut at 14 falls at 13.5, and `minzoom: 12.2`
+  shows from 12.5.
+
+Labels in the default `LabelMode.screen`, heatmaps and 3D buildings are
+drawn every frame and follow their layer's `minzoom` / `maxzoom` at the
+exact zoom either way. See
+[Line widths between whole zooms](CONFIGURATION.md#line-widths-between-whole-zooms-zoomsnapping)
+for choosing between the two.
 
 ## Icons
 
